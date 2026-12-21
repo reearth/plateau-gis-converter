@@ -1,8 +1,8 @@
 use quick_xml::name::{Namespace, ResolveResult};
 
-pub const GML31_NS: Namespace = Namespace(b"http://www.opengis.net/gml");
-pub const APP_2_NS: Namespace = Namespace(b"http://www.opengis.net/citygml/appearance/2.0");
-pub const XLINK_NS: Namespace = Namespace(b"http://www.w3.org/1999/xlink");
+pub const GML31_NS: Namespace = Namespace("http://www.opengis.net/gml");
+pub const APP_2_NS: Namespace = Namespace("http://www.opengis.net/citygml/appearance/2.0");
+pub const XLINK_NS: Namespace = Namespace("http://www.w3.org/1999/xlink");
 
 /// Normalizes `quick_xml::name::ResolveResult` to the well-known prefix.
 ///
@@ -11,6 +11,7 @@ pub const XLINK_NS: Namespace = Namespace(b"http://www.w3.org/1999/xlink");
 pub fn wellknown_prefix_from_nsres<'a>(ns: &ResolveResult<'a>) -> &'a [u8] {
     match ns {
         ResolveResult::Bound(Namespace(name)) => {
+            let name = name.as_bytes();
             if let Some(http) = name.strip_prefix(b"http") {
                 if let Some(http_www) = http.strip_prefix(b"://www.") {
                     if let Some(opengis) = http_www.strip_prefix(b"opengis.net/") {
@@ -178,7 +179,7 @@ mod tests {
                 Ok((ns, Event::Start(ref e))) => {
                     let wellknown = std::str::from_utf8(wellknown_prefix_from_nsres(&ns)).unwrap();
                     let localname = e.local_name();
-                    let expected = String::from_utf8_lossy(localname.as_ref()) + ":";
+                    let expected = format!("{}:", localname.as_ref());
                     assert_eq!(expected, wellknown);
                 }
                 Ok((_, Event::Eof)) => break,

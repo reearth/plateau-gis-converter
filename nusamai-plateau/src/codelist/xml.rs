@@ -50,15 +50,15 @@ fn read_text_into<R: BufRead>(
             Ok(Event::Start(start)) => {
                 return Err(ParseError::SchemaViolation(format!(
                     "Text content is expected, but a <{}> is found.",
-                    String::from_utf8_lossy(start.local_name().as_ref())
+                    start.local_name().as_ref()
                 )));
             }
-            Ok(Event::Text(text)) => out.extend_from_slice(text.as_ref()),
+            Ok(Event::Text(text)) => out.extend_from_slice(text.as_bytes()),
             // Since quick-xml 0.38, `&name;` is reported as its own event instead of
             // being part of `Text`. Re-append it verbatim, as 0.37 returned it.
             Ok(Event::GeneralRef(r)) => {
                 out.push(b'&');
-                out.extend_from_slice(r.as_ref());
+                out.extend_from_slice(r.as_bytes());
                 out.push(b';');
             }
             Ok(Event::End(_)) => return Ok(()),
@@ -83,12 +83,12 @@ fn parse_definition<R: BufRead>(
                 depth += 1;
                 let (nsres, localname) = reader.resolver().resolve_element(start.name());
                 match (depth, nsres, localname.as_ref()) {
-                    (2, Bound(GML31_NS), b"name") => {
+                    (2, Bound(GML31_NS), "name") => {
                         // an empty name is treated as no name
                         identifier = Some(expect_text(reader, buf, true)?);
                         depth -= 1;
                     }
-                    (2, Bound(GML31_NS), b"description") => {
+                    (2, Bound(GML31_NS), "description") => {
                         // gml:description is an xs:string, so it can be empty
                         value = Some(expect_text(reader, buf, true)?);
                         depth -= 1;
@@ -145,24 +145,24 @@ pub fn parse_dictionary<R: BufRead>(
                 depth += 1;
                 let (nsres, localname) = reader.resolver().resolve_element(start.name());
                 match (depth, nsres, localname.as_ref()) {
-                    (1, Bound(GML31_NS), b"Dictionary") => {}
+                    (1, Bound(GML31_NS), "Dictionary") => {}
                     (1, _, _) => {
                         return Err(ParseError::SchemaViolation(format!(
                             "<Dictionary> is expected, but found {}",
-                            String::from_utf8_lossy(localname.as_ref())
+                            localname.as_ref()
                         )))
                     }
-                    (2, Bound(GML31_NS), b"name") => {
+                    (2, Bound(GML31_NS), "name") => {
                         dictionary_name = expect_text(&mut reader, &mut buf, false)?;
                         depth -= 1;
                     }
-                    (2, Bound(GML31_NS), b"dictionaryEntry") => {}
-                    (3, Bound(GML31_NS), b"Definition") => {
+                    (2, Bound(GML31_NS), "dictionaryEntry") => {}
+                    (3, Bound(GML31_NS), "Definition") => {
                         let id = start
                             .attributes()
                             .flatten()
-                            .find(|attr| attr.key.local_name().as_ref() == b"id")
-                            .map(|attr| String::from_utf8_lossy(&attr.value).into_owned());
+                            .find(|attr| attr.key.local_name().as_ref() == "id")
+                            .map(|attr| attr.value.into_owned());
                         match parse_definition(&mut reader, &mut buf, &mut buf2)? {
                             Some((key, definition)) => {
                                 definitions.insert(key, definition);

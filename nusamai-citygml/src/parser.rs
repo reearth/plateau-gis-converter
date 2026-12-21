@@ -175,7 +175,7 @@ impl<'a> CityGmlReader<'a> {
                     state.path_stack_indices.push(state.path_buf.len());
                     state.path_buf.push(b'/');
                     state.path_buf.extend(wellknown_prefix_from_nsres(&nsres));
-                    state.path_buf.extend(localname.as_ref());
+                    state.path_buf.extend(localname.as_ref().as_bytes());
                     state.current_start = Some(start.into_owned());
                     return Ok(SubTreeReader {
                         reader,
@@ -194,7 +194,7 @@ impl<'a> CityGmlReader<'a> {
 #[doc(hidden)]
 pub struct RecoveryPoint {
     depth: usize,
-    name: Vec<u8>,
+    name: String,
     path: Vec<u8>,
     geometry: GeometryCollectorSnapshot,
     feature_hrefs: usize,
@@ -237,7 +237,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         .push(self.state.path_buf.len());
                     self.state.path_buf.push(b'/');
                     self.state.path_buf.extend(ns);
-                    self.state.path_buf.extend(localname.as_ref());
+                    self.state.path_buf.extend(localname.as_ref().as_bytes());
 
                     // Check if this element has gml:id and push to feature stack
                     let current_depth = self.state.path_stack_indices.len();
@@ -249,7 +249,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         let feature_type = format!(
                             "{}{}",
                             String::from_utf8_lossy(ns),
-                            String::from_utf8_lossy(localname.as_ref())
+                            String::from_utf8_lossy(localname.as_ref().as_bytes())
                         );
                         self.state
                             .feature_stack
@@ -326,15 +326,15 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             }
             let (nsres, localname) = self.reader.resolver().resolve_attribute(attr.key);
             self.state.buf1.extend(wellknown_prefix_from_nsres(&nsres));
-            self.state.buf1.extend(localname.as_ref());
+            self.state.buf1.extend(localname.as_ref().as_bytes());
             property_buf.extend(wellknown_prefix_from_nsres(&nsres));
-            property_buf.extend(localname.as_ref());
+            property_buf.extend(localname.as_ref().as_bytes());
             property_buf.extend(b"=");
-            property_buf.extend(attr.value.as_ref());
+            property_buf.extend(attr.value.as_ref().as_bytes());
 
             logic(
-                self.state.buf1.as_ref(), // attribute path "@nsprefix:name"
-                attr.value.as_ref(),      // attribute value
+                self.state.buf1.as_ref(),       // attribute path "@nsprefix:name"
+                attr.value.as_ref().as_bytes(), // attribute value
                 &mut self.state.context,
             )?;
             self.state.buf1.truncate(1);
@@ -349,8 +349,8 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             panic!("find_codespace() must be called immediately after encountering a start tag.");
         };
         for attr in start.attributes().flatten() {
-            if attr.key.as_ref() == b"codeSpace" {
-                return Some(String::from_utf8_lossy(attr.value.as_ref()).into_owned());
+            if attr.key.as_ref().as_bytes() == b"codeSpace" {
+                return Some(String::from_utf8_lossy(attr.value.as_ref().as_bytes()).into_owned());
             }
         }
         None
@@ -419,16 +419,16 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok(Event::Start(start)) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Text content is expected, but a <{}> is found.",
-                        String::from_utf8_lossy(start.local_name().as_ref())
+                        String::from_utf8_lossy(start.local_name().as_ref().as_bytes())
                     )));
                 }
-                Ok(Event::Text(text)) => self.state.buf2.extend(text.as_ref()),
+                Ok(Event::Text(text)) => self.state.buf2.extend(text.as_bytes()),
                 // Since quick-xml 0.38, `&name;` is reported as its own event instead of
                 // being part of `Text`. Re-append it verbatim so the returned text is the
                 // same raw (still-escaped) content as before.
                 Ok(Event::GeneralRef(r)) => {
                     self.state.buf2.push(b'&');
-                    self.state.buf2.extend(r.as_ref());
+                    self.state.buf2.extend(r.as_bytes());
                     self.state.buf2.push(b';');
                 }
                 Ok(Event::End(_)) => {
@@ -470,7 +470,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
         let start = self.state.current_start.as_ref()?;
         Some(RecoveryPoint {
             depth: self.state.path_stack_indices.len(),
-            name: start.name().as_ref().to_vec(),
+            name: start.name().as_ref().to_owned(),
             path: self.state.path_buf.clone(),
             geometry: self.state.geometry_collector.snapshot(),
             feature_hrefs: self.state.pending_feature_hrefs.len(),
@@ -703,9 +703,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     let line_begin = self.state.geometry_collector.multilinestring.len();
 
                     let gml_geometry_type = GmlGeometryType::maybe_from_str(
-                        &String::from_utf8_lossy(localname.as_ref()),
+                        &String::from_utf8_lossy(localname.as_ref().as_bytes()),
                     );
-                    match (nsres, localname.as_ref(), composite) {
+                    match (nsres, localname.as_ref().as_bytes(), composite) {
                         (Bound(GML31_NS), b"MultiCurve", false) => self.parse_multi_curve()?,
                         (Bound(GML31_NS), b"CompositeCurve", true) => {
                             self.parse_composite_curve()?
@@ -718,7 +718,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                                 } else {
                                     "MultiCurve"
                                 },
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     }
@@ -758,7 +758,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"curveMember") => {
                             self.parse_curve_member(&mut CurveSink::LineStrings)?;
                         }
@@ -768,14 +768,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected curveMember or curveMembers but found <{}>",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"MultiCurve" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"MultiCurve" {
                         return Ok(());
                     }
                 }
@@ -795,7 +795,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"curveMember") => {
                             self.parse_curve_member(&mut CurveSink::LineStrings)?;
                         }
@@ -805,14 +805,16 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected curveMember or curveMembers but found <{}>",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"CompositeCurve" {
+                    if nsres == Bound(GML31_NS)
+                        && localname.as_ref().as_bytes() == b"CompositeCurve"
+                    {
                         return Ok(());
                     }
                 }
@@ -843,9 +845,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     let poly_begin = self.state.geometry_collector.multipolygon.len();
 
                     let gml_geometry_type = GmlGeometryType::maybe_from_str(
-                        &String::from_utf8_lossy(localname.as_ref()),
+                        &String::from_utf8_lossy(localname.as_ref().as_bytes()),
                     );
-                    let geomtype = match (nsres, localname.as_ref()) {
+                    let geomtype = match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"MultiSurface") => {
                             self.parse_multi_surface()?;
                             GeometryType::Surface
@@ -853,7 +855,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected MultiSurface but found <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     };
@@ -925,7 +927,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     seen_surface = true;
                     surface_id = extract_gmlid(&start, self.reader);
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"Polygon") => self.parse_polygon()?,
                         (Bound(GML31_NS), b"CompositeSurface") => {
                             self.parse_composite_surface()?;
@@ -944,7 +946,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parsing surface property",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
@@ -1043,9 +1045,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     let poly_begin = self.state.geometry_collector.multipolygon.len();
 
                     let gml_geometry_type = GmlGeometryType::maybe_from_str(
-                        &String::from_utf8_lossy(localname.as_ref()),
+                        &String::from_utf8_lossy(localname.as_ref().as_bytes()),
                     );
-                    let geomtype = match (nsres, localname.as_ref()) {
+                    let geomtype = match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"MultiSolid") => {
                             self.parse_multi_solid()?;
                             GeometryType::Solid
@@ -1053,7 +1055,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected MultiSolid but found <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1102,7 +1104,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
 
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"geometryMember") => {
                             inside_member = true;
                             self.parse_geometry_prop(
@@ -1116,7 +1118,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected geometry elements <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1163,19 +1165,21 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     for attr in start.attributes().flatten() {
                         let (nsres, localname) = self.reader.resolver().resolve_attribute(attr.key);
                         // surface id
-                        if nsres == Bound(GML31_NS) && localname.as_ref() == b"id" {
-                            let id = String::from_utf8_lossy(attr.value.as_ref()).to_string();
+                        if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"id" {
+                            let id =
+                                String::from_utf8_lossy(attr.value.as_ref().as_bytes()).to_string();
                             surface_id = Some(LocalId::from(id));
                         }
-                        if localname.as_ref() == b"srsName" {
-                            self.state.geometry_collector.geometry_crs_uri =
-                                Some(String::from_utf8_lossy(attr.value.as_ref()).to_string());
+                        if localname.as_ref().as_bytes() == b"srsName" {
+                            self.state.geometry_collector.geometry_crs_uri = Some(
+                                String::from_utf8_lossy(attr.value.as_ref().as_bytes()).to_string(),
+                            );
                         }
                     }
                     let gml_geometry_type = GmlGeometryType::maybe_from_str(
-                        &String::from_utf8_lossy(localname.as_ref()),
+                        &String::from_utf8_lossy(localname.as_ref().as_bytes()),
                     );
-                    let geomtype = match (nsres, localname.as_ref()) {
+                    let geomtype = match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"MultiGeometry") => {
                             self.parse_multi_geometry(
                                 geomrefs,
@@ -1243,7 +1247,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected geometry elements <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1340,9 +1344,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
                     gml_geometry_type = GmlGeometryType::maybe_from_str(&String::from_utf8_lossy(
-                        localname.as_ref(),
+                        localname.as_ref().as_bytes(),
                     ));
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"TriangulatedSurface") => {
                             self.parse_triangulated_surface()?
                         }
@@ -1350,7 +1354,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parse triangulated prop",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
@@ -1390,7 +1394,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"LineString") => {
                             self.parse_linestring(sink)?;
                         }
@@ -1400,7 +1404,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <LineString> or <Curve>, but found {}",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1424,7 +1428,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"LineString") => {
                             self.parse_linestring(sink)?;
                         }
@@ -1434,7 +1438,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <LineString> or <Curve> in curveMembers, but found {}",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1456,14 +1460,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"segments") => {
                             self.parse_curve_segments(sink)?;
                         }
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <segments> in Curve, but found {}",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1485,7 +1489,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"LineStringSegment") => {
                             // LineStringSegment has same structure as LineString (posList)
                             self.parse_linestring(sink)?;
@@ -1493,7 +1497,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <LineStringSegment> in segments, but found {}",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     };
@@ -1515,7 +1519,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"exterior") => {
                             // Continue reading
                         }
@@ -1533,14 +1537,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected/unimplemented element <{}> in Solid",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )));
                         }
                     }
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"Solid" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"Solid" {
                         return Ok(());
                     }
                 }
@@ -1559,7 +1563,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"trianglePatches") => {
                             self.parse_triangle_patch_array()?
                         }
@@ -1567,14 +1571,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                             Bound(GML31_NS),
                             b"stopLines" | b"breakLines" | b"maxLength" | b"controlPoint",
                         ) => {
-                            let name = start.name().as_ref().to_vec();
+                            let name = start.name().as_ref().to_owned();
                             self.reader
                                 .read_to_end_into(QName(&name), &mut self.state.buf1)?;
                         }
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> in TriangulatedSurface/Tin",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
@@ -1596,12 +1600,12 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"Triangle") => self.parse_polygon()?,
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parsing triangle patch array",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
@@ -1623,7 +1627,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"surfaceMember") => {
                             if let Some((file_url, id)) = extract_xlink_href(
                                 &start,
@@ -1649,7 +1653,8 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"MultiSurface" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"MultiSurface"
+                    {
                         return Ok(());
                     }
                 }
@@ -1669,7 +1674,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"solidMember") => {
                             // To handle solid IDs, implement a parse_solid_member() and call extract_gmlid() there.
                             // Currently we just handle solid member parsing here.
@@ -1687,7 +1692,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"MultiSolid" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"MultiSolid" {
                         return Ok(());
                     }
                 }
@@ -1705,7 +1710,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"surfaceMember") => {
                             if let Some((file_url, id)) = extract_xlink_href(
                                 &start,
@@ -1724,14 +1729,16 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parsing composite surface",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     };
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"CompositeSurface" {
+                    if nsres == Bound(GML31_NS)
+                        && localname.as_ref().as_bytes() == b"CompositeSurface"
+                    {
                         return Ok(());
                     }
                 }
@@ -1752,7 +1759,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
 
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"patches") => {
                             // Continue parsing - patches is the container
                         }
@@ -1762,14 +1769,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parsing surface",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"patches" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"patches" {
                         return Ok(());
                     }
                 }
@@ -1790,7 +1797,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     surface_id = extract_gmlid(&start, self.reader);
                     let poly_begin = self.state.geometry_collector.multipolygon.len();
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"Polygon") => self.parse_polygon()?,
                         (Bound(GML31_NS), b"CompositeSurface") => {
                             self.parse_composite_surface()?;
@@ -1807,7 +1814,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected element <{}> by parsing surface member",
-                                String::from_utf8_lossy(localname.as_ref())
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
                             )))
                         }
                     }
@@ -1829,7 +1836,8 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 }
                 Ok(Event::End(end)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
-                    if nsres == Bound(GML31_NS) && localname.as_ref() == b"surfaceMember" {
+                    if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"surfaceMember"
+                    {
                         return Ok(surface_id);
                     }
                 }
@@ -1877,7 +1885,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok((_, Event::Start(start))) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Only GML elements are allowed but found <{}>",
-                        String::from_utf8_lossy(start.name().as_ref())
+                        String::from_utf8_lossy(start.name().as_ref().as_bytes())
                     )));
                 }
                 Ok((_, Event::End(_))) => {
@@ -1895,10 +1903,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     }
                     // parse coordinate
                     self.state.fp_buf.clear();
-                    let unescaped_text = text
-                        .decode()
-                        .map_err(|e| ParseError::InvalidValue(format!("Decode error: {e}")))?;
-                    Self::parse_pos_list(&unescaped_text, &mut self.state.fp_buf)?;
+                    Self::parse_pos_list(&text, &mut self.state.fp_buf)?;
 
                     if self.state.fp_buf.len() != 3 {
                         return Err(ParseError::InvalidValue(
@@ -1944,14 +1949,14 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
         loop {
             match self.reader.read_resolved_event_into(&mut self.state.buf1) {
                 Ok((Bound(GML31_NS), Event::Start(start)))
-                    if depth == 1 && start.local_name().as_ref() == b"posList" =>
+                    if depth == 1 && start.local_name().as_ref().as_bytes() == b"posList" =>
                 {
                     depth += 1;
                 }
                 Ok((_, Event::Start(start))) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Expected <posList> but found <{}>",
-                        String::from_utf8_lossy(start.name().as_ref())
+                        String::from_utf8_lossy(start.name().as_ref().as_bytes())
                     )));
                 }
                 Ok((_, Event::End(_))) => {
@@ -1967,10 +1972,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                             text
                         )));
                     }
-                    let unescaped_text = text
-                        .decode()
-                        .map_err(|e| ParseError::InvalidValue(format!("Decode error: {e}")))?;
-                    Self::parse_pos_list(&unescaped_text, &mut self.state.fp_buf)?;
+                    Self::parse_pos_list(&text, &mut self.state.fp_buf)?;
                     if !self.state.fp_buf.len().is_multiple_of(3) {
                         return Err(ParseError::InvalidValue(
                             "Length of coordinate numbers must be multiple of 3".into(),
@@ -1989,7 +1991,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(GML31_NS), b"baseSurface") => {
                             if let Some((file_url, id)) = extract_xlink_href(
                                 &start,
@@ -2029,7 +2031,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
         loop {
             match self.reader.read_resolved_event_into(&mut self.state.buf1) {
                 Ok((Bound(GML31_NS), Event::Start(start))) => {
-                    let is_exterior = match start.local_name().as_ref() {
+                    let is_exterior = match start.local_name().as_ref().as_bytes() {
                         b"exterior" if seen_exterior => {
                             return Err(ParseError::SchemaViolation(
                                 "Exterior ring is expected only once".into(),
@@ -2048,7 +2050,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <exterior> or <interior> but found <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )));
                         }
                     };
@@ -2057,7 +2059,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok((_, Event::Start(start))) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Only GML elements are allowed but found <{}>",
-                        String::from_utf8_lossy(start.name().as_ref())
+                        String::from_utf8_lossy(start.name().as_ref().as_bytes())
                     )));
                 }
                 Ok((_, Event::End(_))) => return Ok(()),
@@ -2078,7 +2080,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_resolved_event_into(&mut self.state.buf1) {
                 Ok((Bound(GML31_NS), Event::Start(start))) => {
                     let ring_id = extract_gmlid(&start, self.reader);
-                    match start.local_name().as_ref() {
+                    match start.local_name().as_ref().as_bytes() {
                         b"LinearRing" => {
                             self.parse_pos_list_element()?;
                             if !self.state.fp_buf.is_empty() {
@@ -2103,7 +2105,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected <LinearRing> or <Ring> but found <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )));
                         }
                     }
@@ -2111,7 +2113,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok((_, Event::Start(start))) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Only GML elements are allowed but found <{}>",
-                        String::from_utf8_lossy(start.name().as_ref())
+                        String::from_utf8_lossy(start.name().as_ref().as_bytes())
                     )));
                 }
                 Ok((_, Event::End(_))) => return Ok(()),
@@ -2136,7 +2138,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
         loop {
             match self.reader.read_resolved_event_into(&mut self.state.buf1) {
                 Ok((Bound(GML31_NS), Event::Start(start)))
-                    if start.local_name().as_ref() == b"curveMember" =>
+                    if start.local_name().as_ref().as_bytes() == b"curveMember" =>
                 {
                     let len = ring.len();
                     self.parse_curve_member(&mut CurveSink::Ring(&mut ring))?;
@@ -2149,7 +2151,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                 Ok((_, Event::Start(start))) => {
                     return Err(ParseError::SchemaViolation(format!(
                         "Expected <curveMember> in Ring but found <{}>",
-                        String::from_utf8_lossy(start.name().as_ref())
+                        String::from_utf8_lossy(start.name().as_ref().as_bytes())
                     )));
                 }
                 Ok((_, Event::End(_))) => break,
@@ -2177,9 +2179,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
         let mut target = None;
         if let Some(start) = &self.state.current_start {
             for attr in start.attributes().flatten() {
-                if attr.key.as_ref() == b"uri" {
+                if attr.key.as_ref().as_bytes() == b"uri" {
                     target = Some(LocalId::parse_attribute_value(
-                        std::str::from_utf8(attr.value.as_ref()).unwrap(),
+                        std::str::from_utf8(attr.value.as_ref().as_bytes()).unwrap(),
                         &mut self.state.context,
                     )?);
                 }
@@ -2190,7 +2192,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
             match self.reader.read_event_into(&mut self.state.buf1) {
                 Ok(Event::Start(start)) => {
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(APP_2_NS), b"TexCoordList") => {
                             let mut tex_coords = TexCoordList {
                                 target: target.take().unwrap(),
@@ -2202,7 +2204,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "TexCoordList is expected but found <{}>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )))
                         }
                     };
@@ -2233,18 +2235,19 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     if inside_coordinates {
                         return Err(ParseError::SchemaViolation(format!(
                             "Unexpected elements <{}> inside <app:textureCoordinates>",
-                            String::from_utf8_lossy(start.name().as_ref())
+                            String::from_utf8_lossy(start.name().as_ref().as_bytes())
                         )));
                     }
 
                     let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
-                    match (nsres, localname.as_ref()) {
+                    match (nsres, localname.as_ref().as_bytes()) {
                         (Bound(APP_2_NS), b"textureCoordinates") => {
                             inside_coordinates = true;
                             for attr in start.attributes().flatten() {
-                                if attr.key.as_ref() == b"ring" {
+                                if attr.key.as_ref().as_bytes() == b"ring" {
                                     ring = Some(LocalId::parse_attribute_value(
-                                        std::str::from_utf8(attr.value.as_ref()).unwrap(),
+                                        std::str::from_utf8(attr.value.as_ref().as_bytes())
+                                            .unwrap(),
                                         &mut self.state.context,
                                     )?);
                                 }
@@ -2259,7 +2262,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Unexpected elements <{}> inside <app:TexCoordList>",
-                                String::from_utf8_lossy(start.name().as_ref())
+                                String::from_utf8_lossy(start.name().as_ref().as_bytes())
                             )));
                         }
                     };
@@ -2292,7 +2295,7 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                     }
 
                     self.state.fp_buf.clear();
-                    for s in text.decode().unwrap().split_ascii_whitespace() {
+                    for s in text.split_ascii_whitespace() {
                         if let Ok(v) = s.parse() {
                             self.state.fp_buf.push(v);
                         } else {
@@ -2344,14 +2347,14 @@ fn is_negative_orientation(start: &BytesStart) -> bool {
     start
         .attributes()
         .flatten()
-        .any(|a| a.key.as_ref() == b"orientation" && a.value.as_ref() == b"-")
+        .any(|a| a.key.as_ref() == "orientation" && a.value.as_ref() == "-")
 }
 
 fn extract_gmlid(start: &BytesStart, reader: &NsReader<impl BufRead>) -> Option<LocalId> {
     for attr in start.attributes().flatten() {
         let (nsres, localname) = reader.resolver().resolve_attribute(attr.key);
-        if nsres == Bound(GML31_NS) && localname.as_ref() == b"id" {
-            let id = String::from_utf8_lossy(attr.value.as_ref()).to_string();
+        if nsres == Bound(GML31_NS) && localname.as_ref().as_bytes() == b"id" {
+            let id = String::from_utf8_lossy(attr.value.as_ref().as_bytes()).to_string();
             return Some(LocalId::from(id));
         }
     }
@@ -2365,8 +2368,8 @@ fn extract_xlink_href(
 ) -> Option<(Option<Url>, String)> {
     for attr in start.attributes().flatten() {
         let (nsres, localname) = reader.resolver().resolve_attribute(attr.key);
-        if nsres == Bound(XLINK_NS) && localname.as_ref() == b"href" {
-            let href = String::from_utf8_lossy(attr.value.as_ref());
+        if nsres == Bound(XLINK_NS) && localname.as_ref().as_bytes() == b"href" {
+            let href = String::from_utf8_lossy(attr.value.as_ref().as_bytes());
             if let Some(fragment) = href.strip_prefix('#') {
                 return Some((None, fragment.to_string()));
             } else if let Some(pos) = href.find('#') {
@@ -2429,13 +2432,13 @@ fn expect_start<R: BufRead>(
         match reader.read_event_into(buf) {
             Ok(Event::Start(start)) => {
                 let (nsres, localname) = reader.resolver().resolve_element(start.name());
-                if nsres == Bound(expect_ns) && localname.as_ref() == expect_name {
+                if nsres == Bound(expect_ns) && localname.as_ref().as_bytes() == expect_name {
                     return Ok(true);
                 } else {
                     return Err(ParseError::SchemaViolation(format!(
                         "Expected <{}> but found <{}>",
                         String::from_utf8_lossy(expect_name),
-                        String::from_utf8_lossy(localname.as_ref())
+                        String::from_utf8_lossy(localname.as_ref().as_bytes())
                     )));
                 }
             }
