@@ -1,7 +1,7 @@
 use std::io::BufRead;
 
 use hashbrown::HashMap;
-use nusamai_citygml::{namespace::GML31_NS, ParseError};
+use nusamai_citygml::{namespace::GML31_NS, xml_text, ParseError};
 use quick_xml::{events::Event, name::ResolveResult::Bound};
 
 #[derive(Debug)]
@@ -20,48 +20,24 @@ fn expect_text<R: BufRead>(
     buf: &mut Vec<u8>,
     allow_empty: bool,
 ) -> Result<String, ParseError> {
-    // Since quick-xml 0.38, a text containing `&name;` comes as several events, and
-    // `trim_text` would trim each piece (`A &amp; B` -> `A&amp;B`). Read the pieces
-    // untrimmed and trim the joined text instead, as quick-xml 0.37 did.
-    reader.config_mut().trim_text(false);
-    let mut raw = Vec::new();
-    let result = read_text_into(reader, buf, &mut raw);
-    reader.config_mut().trim_text(true);
-    result?;
-
-    let s = std::str::from_utf8(raw.trim_ascii())
-        .map_err(|e| ParseError::InvalidValue(format!("Invalid UTF-8 found: {e:?}")))?;
-    if s.is_empty() && !allow_empty {
-        return Err(ParseError::SchemaViolation(
-            "Text content is expected, but an empty string is found.".into(),
-        ));
-    }
-    Ok(s.to_string())
-}
-
-/// Reads text up to the end of the current element into `out`, untrimmed.
-fn read_text_into<R: BufRead>(
-    reader: &mut quick_xml::NsReader<R>,
-    buf: &mut Vec<u8>,
-    out: &mut Vec<u8>,
-) -> Result<(), ParseError> {
+    let mut s = String::new();
     loop {
-        match reader.read_event_into(buf) {
-            Ok(Event::Start(start)) => {
+        match xml_text::read_trimmed_event_into(reader, buf) {
+            Ok(Some(Event::Start(start))) => {
                 return Err(ParseError::SchemaViolation(format!(
                     "Text content is expected, but a <{}> is found.",
                     start.local_name().as_ref()
                 )));
             }
-            Ok(Event::Text(text)) => out.extend_from_slice(text.as_bytes()),
-            // Since quick-xml 0.38, `&name;` is reported as its own event instead of
-            // being part of `Text`. Re-append it verbatim, as 0.37 returned it.
-            Ok(Event::GeneralRef(r)) => {
-                out.push(b'&');
-                out.extend_from_slice(r.as_bytes());
-                out.push(b';');
+            Ok(Some(Event::Text(text))) => s.push_str(&text),
+            Ok(Some(Event::End(_))) => {
+                if s.is_empty() && !allow_empty {
+                    return Err(ParseError::SchemaViolation(
+                        "Text content is expected, but an empty string is found.".into(),
+                    ));
+                }
+                return Ok(s);
             }
-            Ok(Event::End(_)) => return Ok(()),
             Err(e) => return Err(e.into()),
             _ => (),
         }
@@ -78,8 +54,8 @@ fn parse_definition<R: BufRead>(
     let mut identifier = None;
     let mut value = None;
     loop {
-        match reader.read_event_into(buf) {
-            Ok(Event::Start(start)) => {
+        match xml_text::read_trimmed_event_into(reader, buf) {
+            Ok(Some(Event::Start(start))) => {
                 depth += 1;
                 let (nsres, localname) = reader.resolver().resolve_element(start.name());
                 match (depth, nsres, localname.as_ref()) {
@@ -99,13 +75,13 @@ fn parse_definition<R: BufRead>(
                     }
                 }
             }
-            Ok(Event::End(_)) => {
+            Ok(Some(Event::End(_))) => {
                 depth -= 1;
                 if depth == 0 {
                     break;
                 }
             }
-            Ok(Event::Eof) => {
+            Ok(Some(Event::Eof)) => {
                 return Err(ParseError::SchemaViolation(
                     "Unexpected EOF while parsing a definition.".into(),
                 ));
@@ -129,7 +105,7 @@ pub fn parse_dictionary<R: BufRead>(
 ) -> Result<HashMap<String, Definition>, ParseError> {
     let mut reader = quick_xml::NsReader::from_reader(src_reader);
     let config = reader.config_mut();
-    config.trim_text(true);
+    xml_text::configure(config);
     config.expand_empty_elements = true;
 
     let mut depth = 0;
@@ -140,8 +116,8 @@ pub fn parse_dictionary<R: BufRead>(
     let mut unnamed_ids = Vec::new();
 
     loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(start)) => {
+        match xml_text::read_trimmed_event_into(&mut reader, &mut buf) {
+            Ok(Some(Event::Start(start))) => {
                 depth += 1;
                 let (nsres, localname) = reader.resolver().resolve_element(start.name());
                 match (depth, nsres, localname.as_ref()) {
@@ -177,10 +153,10 @@ pub fn parse_dictionary<R: BufRead>(
                     }
                 }
             }
-            Ok(Event::End(_)) => {
+            Ok(Some(Event::End(_))) => {
                 depth -= 1;
             }
-            Ok(Event::Eof) => {
+            Ok(Some(Event::Eof)) => {
                 if !unnamed_ids.is_empty() {
                     log::warn!(
                         "Skipped {} code definitions without a name in dictionary {dictionary_name:?}: {unnamed_ids:?}",
