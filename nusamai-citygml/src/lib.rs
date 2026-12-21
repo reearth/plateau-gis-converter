@@ -7,6 +7,7 @@ pub mod object;
 pub mod parser;
 pub mod schema;
 pub mod values;
+pub mod xml_text;
 
 pub use attribute::*;
 pub use geometry::*;
