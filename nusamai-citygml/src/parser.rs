@@ -690,6 +690,9 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         (Bound(GML31_NS), b"CompositeCurve", true) => {
                             self.parse_composite_curve()?
                         }
+                        (Bound(GML31_NS), b"GeometricComplex", true) => {
+                            self.parse_geometric_complex()?
+                        }
                         _ => {
                             return Err(ParseError::SchemaViolation(format!(
                                 "Expected {} but found <{}>",
@@ -759,6 +762,75 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         return Ok(());
                     }
                 }
+                Ok(Some(Event::Text(_))) => {
+                    return Err(ParseError::SchemaViolation(
+                        "Unexpected text content".into(),
+                    ))
+                }
+                Ok(_) => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    /// Parse a gml:GeometricComplex whose elements are curves
+    fn parse_geometric_complex(&mut self) -> Result<(), ParseError> {
+        loop {
+            match xml_text::read_trimmed_event_into(self.reader, &mut self.state.buf1) {
+                Ok(Some(Event::Start(start))) => {
+                    let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
+                    match (nsres, localname.as_ref().as_bytes()) {
+                        (Bound(GML31_NS), b"element") => self.parse_geometric_complex_element()?,
+                        _ => {
+                            return Err(ParseError::SchemaViolation(format!(
+                                "Expected element but found <{}>",
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
+                            )))
+                        }
+                    }
+                }
+                Ok(Some(Event::End(end))) => {
+                    let (nsres, localname) = self.reader.resolver().resolve_element(end.name());
+                    if nsres == Bound(GML31_NS)
+                        && localname.as_ref().as_bytes() == b"GeometricComplex"
+                    {
+                        return Ok(());
+                    }
+                }
+                Ok(Some(Event::Text(_))) => {
+                    return Err(ParseError::SchemaViolation(
+                        "Unexpected text content".into(),
+                    ))
+                }
+                Ok(_) => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    /// Parse a gml:element of a gml:GeometricComplex. Only curve primitives are accepted.
+    fn parse_geometric_complex_element(&mut self) -> Result<(), ParseError> {
+        loop {
+            match xml_text::read_trimmed_event_into(self.reader, &mut self.state.buf1) {
+                Ok(Some(Event::Start(start))) => {
+                    let (nsres, localname) = self.reader.resolver().resolve_element(start.name());
+                    match (nsres, localname.as_ref().as_bytes()) {
+                        (Bound(GML31_NS), b"CompositeCurve") => self.parse_composite_curve()?,
+                        (Bound(GML31_NS), b"LineString") => {
+                            self.parse_linestring(&mut CurveSink::LineStrings)?
+                        }
+                        (Bound(GML31_NS), b"Curve") => {
+                            self.parse_curve(&mut CurveSink::LineStrings)?
+                        }
+                        _ => {
+                            return Err(ParseError::SchemaViolation(format!(
+                                "Expected CompositeCurve, LineString or Curve but found <{}>",
+                                String::from_utf8_lossy(localname.as_ref().as_bytes())
+                            )))
+                        }
+                    }
+                }
+                Ok(Some(Event::End(_))) => return Ok(()),
                 Ok(Some(Event::Text(_))) => {
                     return Err(ParseError::SchemaViolation(
                         "Unexpected text content".into(),
@@ -2881,6 +2953,83 @@ mod tests {
                 assert_eq!(geomrefs[0].id, Some(LocalId::new("c1")));
             });
         }
+    }
+
+    #[test]
+    fn parse_curve_prop_accepts_geometric_complex_of_curves() {
+        let doc = r#"
+            <tran:lod0Network xmlns:gml="http://www.opengis.net/gml" xmlns:tran="http://www.opengis.net/citygml/transportation/2.0">
+                <gml:GeometricComplex gml:id="gc1">
+                    <gml:element>
+                        <gml:CompositeCurve>
+                            <gml:curveMember>
+                                <gml:LineString>
+                                    <gml:posList>0 0 0 1 0 0</gml:posList>
+                                </gml:LineString>
+                            </gml:curveMember>
+                        </gml:CompositeCurve>
+                    </gml:element>
+                    <gml:element>
+                        <gml:LineString>
+                            <gml:posList>0 1 0 1 1 0 2 1 0</gml:posList>
+                        </gml:LineString>
+                    </gml:element>
+                </gml:GeometricComplex>
+            </tran:lod0Network>
+        "#;
+        parse(doc, |sr| {
+            let mut geomrefs = GeometryRefs::new();
+            sr.parse_curve_prop(&mut geomrefs, 0, None, None, None, true)
+                .expect("Should parse GeometricComplex");
+            assert_eq!(geomrefs.len(), 1);
+            assert_eq!(geomrefs[0].ty, GeometryType::Curve);
+            assert_eq!(geomrefs[0].id, Some(LocalId::new("gc1")));
+            assert_eq!(geomrefs[0].len, 2);
+            let lines = &sr.state.geometry_collector.multilinestring;
+            assert_eq!(lines.len(), 2);
+            let lens: Vec<usize> = lines.iter().map(|l| l.len()).collect();
+            assert_eq!(lens, vec![2, 3]);
+        });
+    }
+
+    #[test]
+    fn parse_curve_prop_rejects_geometric_complex_with_non_curves() {
+        let doc = r#"
+            <tran:lod0Network xmlns:gml="http://www.opengis.net/gml" xmlns:tran="http://www.opengis.net/citygml/transportation/2.0">
+                <gml:GeometricComplex>
+                    <gml:element>
+                        <gml:Point>
+                            <gml:pos>0 0 0</gml:pos>
+                        </gml:Point>
+                    </gml:element>
+                </gml:GeometricComplex>
+            </tran:lod0Network>
+        "#;
+        parse(doc, |sr| {
+            let mut geomrefs = GeometryRefs::new();
+            sr.parse_curve_prop(&mut geomrefs, 0, None, None, None, true)
+                .expect_err("Should reject a Point in GeometricComplex");
+        });
+    }
+
+    #[test]
+    fn parse_curve_prop_rejects_geometric_complex_for_multi_curve() {
+        let doc = r#"
+            <uro:lod2Network xmlns:gml="http://www.opengis.net/gml" xmlns:uro="https://www.geospatial.jp/iur/uro/3.1">
+                <gml:GeometricComplex>
+                    <gml:element>
+                        <gml:LineString>
+                            <gml:posList>0 0 0 1 0 0</gml:posList>
+                        </gml:LineString>
+                    </gml:element>
+                </gml:GeometricComplex>
+            </uro:lod2Network>
+        "#;
+        parse(doc, |sr| {
+            let mut geomrefs = GeometryRefs::new();
+            sr.parse_curve_prop(&mut geomrefs, 2, None, None, None, false)
+                .expect_err("Should reject GeometricComplex for a MultiCurve property");
+        });
     }
 
     #[test]
