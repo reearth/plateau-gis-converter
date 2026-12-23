@@ -455,6 +455,72 @@ fn load_railway_track_lod2_network() {
 }
 
 #[test]
+fn load_railway_geometric_complex_network() {
+    // tran:lod0Network and uro:lod2Network can hold a gml:GeometricComplex of curves
+    // (one centerline per track), as in the Takeshiba sample data
+    let doc = r#"
+        <tran:Railway xmlns:gml="http://www.opengis.net/gml"
+                      xmlns:tran="http://www.opengis.net/citygml/transportation/2.0"
+                      xmlns:uro="https://www.geospatial.jp/iur/uro/3.1">
+            <tran:trafficArea>
+                <tran:TrafficArea>
+                    <uro:railwayTrackAttribute>
+                        <uro:RailwayTrackAttribute>
+                            <uro:lod2Network>
+                                <gml:GeometricComplex>
+                                    <gml:element>
+                                        <gml:CompositeCurve>
+                                            <gml:curveMember>
+                                                <gml:LineString>
+                                                    <gml:posList>0 0 0 1 0 0</gml:posList>
+                                                </gml:LineString>
+                                            </gml:curveMember>
+                                        </gml:CompositeCurve>
+                                    </gml:element>
+                                </gml:GeometricComplex>
+                            </uro:lod2Network>
+                        </uro:RailwayTrackAttribute>
+                    </uro:railwayTrackAttribute>
+                </tran:TrafficArea>
+            </tran:trafficArea>
+            <tran:lod0Network>
+                <gml:GeometricComplex>
+                    <gml:element>
+                        <gml:CompositeCurve>
+                            <gml:curveMember>
+                                <gml:LineString>
+                                    <gml:posList>0 0 0 1 0 0</gml:posList>
+                                </gml:LineString>
+                            </gml:curveMember>
+                        </gml:CompositeCurve>
+                    </gml:element>
+                    <gml:element>
+                        <gml:CompositeCurve>
+                            <gml:curveMember>
+                                <gml:LineString>
+                                    <gml:posList>0 1 0 1 1 0</gml:posList>
+                                </gml:LineString>
+                            </gml:curveMember>
+                        </gml:CompositeCurve>
+                    </gml:element>
+                </gml:GeometricComplex>
+            </tran:lod0Network>
+        </tran:Railway>
+    "#;
+    let mut reader = quick_xml::NsReader::from_str(doc);
+    let mut citygml_reader = CityGmlReader::new(ParseContext::default());
+    let mut st = citygml_reader.start_root(&mut reader).unwrap();
+    let mut railway = Railway::default();
+    railway.parse(&mut st).unwrap();
+    let geometries = st.collect_geometries(None);
+
+    let lod0: Vec<_> = railway.geometries.iter().filter(|g| g.lod == 0).collect();
+    assert_eq!(lod0.len(), 1);
+    assert_eq!(lod0[0].len, 2);
+    assert_eq!(geometries.multilinestring.len(), 3);
+}
+
+#[test]
 fn load_road_example() {
     let cityobjs = load_cityobjs("./tests/data/numazu-shi/udx/tran/52385608_tran_6697_op.gml");
     assert_eq!(cityobjs.len(), 549);
