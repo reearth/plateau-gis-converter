@@ -690,8 +690,6 @@ impl<'b, R: BufRead> SubTreeReader<'_, 'b, R> {
                         (Bound(GML31_NS), b"CompositeCurve", true) => {
                             self.parse_composite_curve()?
                         }
-                        // Network properties are typed gml:GeometricComplexPropertyType
-                        // (e.g. a railway's lod0Network holds one centerline per track)
                         (Bound(GML31_NS), b"GeometricComplex", true) => {
                             self.parse_geometric_complex()?
                         }
